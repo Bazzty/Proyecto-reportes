@@ -17,26 +17,28 @@ class CommentApiTest extends TestCase
     private function makeReport(User $user): Report
     {
         $category = Category::create(['name' => 'aguas']);
+
         return Report::create([
-            'user_id'     => $user->id,
+            'validation_status' => 'valido',
+            'user_id' => $user->id,
             'category_id' => $category->id,
             'description' => 'Reporte de prueba',
-            'latitude'    => -41.3198,
-            'longitude'   => -72.9833,
-            'photo_path'  => 'photos/test.jpg',
-            'status'      => 'Pendiente',
+            'latitude' => -41.3198,
+            'longitude' => -72.9833,
+            'photo_path' => 'photos/test.jpg',
+            'status' => 'Pendiente',
         ]);
     }
 
     public function test_guest_can_list_comments()
     {
-        $user    = User::factory()->create();
-        $report  = $this->makeReport($user);
+        $user = User::factory()->create();
+        $report = $this->makeReport($user);
 
         Comment::create([
-            'user_id'   => $user->id,
+            'user_id' => $user->id,
             'report_id' => $report->id,
-            'body'      => 'Sigo viendo el mismo problema.',
+            'body' => 'Sigo viendo el mismo problema.',
         ]);
 
         $response = $this->getJson("/api/reports/{$report->id}/comments");
@@ -48,9 +50,9 @@ class CommentApiTest extends TestCase
 
     public function test_authenticated_user_can_post_comment()
     {
-        $owner    = User::factory()->create();
+        $owner = User::factory()->create();
         $reporter = User::factory()->create();
-        $report   = $this->makeReport($owner);
+        $report = $this->makeReport($owner);
 
         Sanctum::actingAs($reporter);
 
@@ -67,15 +69,15 @@ class CommentApiTest extends TestCase
             ->assertJsonFragment(['body' => 'Este problema persiste desde hace semanas.']);
 
         $this->assertDatabaseHas('comments', [
-            'user_id'   => $reporter->id,
+            'user_id' => $reporter->id,
             'report_id' => $report->id,
-            'body'      => 'Este problema persiste desde hace semanas.',
+            'body' => 'Este problema persiste desde hace semanas.',
         ]);
     }
 
     public function test_comment_body_is_required()
     {
-        $user   = User::factory()->create();
+        $user = User::factory()->create();
         $report = $this->makeReport($user);
 
         Sanctum::actingAs($user);
@@ -86,7 +88,7 @@ class CommentApiTest extends TestCase
 
     public function test_comment_body_max_length()
     {
-        $user   = User::factory()->create();
+        $user = User::factory()->create();
         $report = $this->makeReport($user);
 
         Sanctum::actingAs($user);
@@ -98,7 +100,7 @@ class CommentApiTest extends TestCase
 
     public function test_posting_comment_requires_authentication()
     {
-        $user   = User::factory()->create();
+        $user = User::factory()->create();
         $report = $this->makeReport($user);
 
         $this->postJson("/api/reports/{$report->id}/comments", ['body' => 'Test'])
@@ -107,7 +109,7 @@ class CommentApiTest extends TestCase
 
     public function test_comments_are_returned_newest_first()
     {
-        $user   = User::factory()->create();
+        $user = User::factory()->create();
         $report = $this->makeReport($user);
 
         $first = Comment::create(['user_id' => $user->id, 'report_id' => $report->id, 'body' => 'Primero']);
@@ -120,5 +122,45 @@ class CommentApiTest extends TestCase
         $response->assertOk();
         $this->assertEquals('Segundo', $response->json()[0]['body']);
         $this->assertEquals('Primero', $response->json()[1]['body']);
+    }
+
+    public function test_comments_in_the_same_second_are_ordered_newest_first_by_id()
+    {
+        $user = User::factory()->create();
+        $report = $this->makeReport($user);
+        $at = now()->startOfSecond();
+
+        foreach (['Primero', 'Segundo', 'Tercero'] as $body) {
+            Comment::create(['user_id' => $user->id, 'report_id' => $report->id, 'body' => $body])
+                ->forceFill(['created_at' => $at])->saveQuietly();
+        }
+
+        $response = $this->getJson("/api/reports/{$report->id}/comments");
+
+        $response->assertOk();
+        $this->assertSame(['Tercero', 'Segundo', 'Primero'], array_column($response->json(), 'body'));
+    }
+
+    public function test_posting_comments_is_rate_limited_with_spanish_message()
+    {
+        $user = User::factory()->create();
+        $report = $this->makeReport($user);
+        Sanctum::actingAs($user);
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->postJson("/api/reports/{$report->id}/comments", ['body' => "Comentario {$i}"])->assertCreated();
+        }
+
+        $this->postJson("/api/reports/{$report->id}/comments", ['body' => 'Uno más'])
+            ->assertStatus(429)
+            ->assertJsonPath('message', 'Demasiados intentos. Espera un minuto e inténtalo de nuevo.');
+    }
+
+    public function test_commenting_on_unknown_report_returns_404()
+    {
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->postJson('/api/reports/9999/comments', ['body' => 'Hola'])
+            ->assertNotFound();
     }
 }

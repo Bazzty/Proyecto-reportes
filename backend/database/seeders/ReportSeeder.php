@@ -4,7 +4,9 @@ namespace Database\Seeders;
 
 use App\Models\Category;
 use App\Models\Report;
+use App\Models\Role;
 use App\Models\User;
+use App\Services\ZoneResolver;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
@@ -12,6 +14,13 @@ class ReportSeeder extends Seeder
 {
     public function run(): void
     {
+        // Datos de demo con contraseña conocida: nunca en producción, ni aunque se invoque con --class.
+        if (app()->isProduction()) {
+            $this->command?->warn('ReportSeeder omitido en producción.');
+
+            return;
+        }
+
         // Usuarios de prueba
         $users = [
             ['name' => 'Bastian Contreras', 'email' => 'bastian@demo.cl'],
@@ -20,15 +29,26 @@ class ReportSeeder extends Seeder
             ['name' => 'Alonso Vera',        'email' => 'alonso@demo.cl'],
         ];
 
+        $userRoleId = Role::firstOrCreate(['name' => Role::USER])->id;
+
         $createdUsers = [];
         foreach ($users as $u) {
-            $createdUsers[] = User::firstOrCreate(
+            $user = User::firstOrCreate(
                 ['email' => $u['email']],
                 ['name' => $u['name'], 'password' => Hash::make('password')]
             );
+            // DatabaseSeeder desactiva los eventos del modelo, así que el rol se asigna aquí.
+            $user->roles()->syncWithoutDetaching([$userRoleId]);
+            $createdUsers[] = $user;
         }
 
-        $categories = Category::all()->keyBy(fn($c) => strtolower($c->name));
+        // Un usuario administrador de ejemplo (investigador de "Más Azul").
+        $adminUser = User::where('email', 'bastian@demo.cl')->first();
+        if ($adminUser) {
+            $adminUser->roles()->syncWithoutDetaching([Role::firstOrCreate(['name' => Role::ADMIN])->id]);
+        }
+
+        $categories = Category::all()->keyBy(fn ($c) => strtolower($c->name));
 
         // Reportes distribuidos por el Lago Llanquihue y comunas aledañas
         $reports = [
@@ -68,21 +88,42 @@ class ReportSeeder extends Seeder
             ['lat' => -41.4710, 'lng' => -72.9400, 'cat' => 'basura',    'status' => 'Pendiente',   'desc' => 'Microbasural detrás de supermercado en sector sur.'],
         ];
 
+        $resolver = app(ZoneResolver::class);
+
         foreach ($reports as $i => $r) {
             $cat = $categories->get($r['cat']);
-            if (!$cat) continue;
+            if (! $cat) {
+                continue;
+            }
 
             $user = $createdUsers[$i % count($createdUsers)];
+            $zone = $resolver->resolve((float) $r['lat'], (float) $r['lng']);
 
-            Report::create([
-                'user_id'     => $user->id,
+            // Solo los validados salen en el mapa. Se deja uno de cada cuatro "Pendiente" en la cola
+            // de moderación para la demo del panel; los que ya avanzan de estado están validados.
+            $pending = $r['status'] === 'Pendiente' && $i % 4 === 0;
+
+            $report = Report::create([
+                'validation_status' => $pending ? 'pendiente' : 'valido',
+                'validated_by' => $pending ? null : $adminUser?->id,
+                'user_id' => $user->id,
                 'category_id' => $cat->id,
+                'zone_id' => $zone?->id,
                 'description' => $r['desc'],
-                'latitude'    => $r['lat'],
-                'longitude'   => $r['lng'],
-                'photo_path'  => null,
-                'status'      => $r['status'],
+                'latitude' => $r['lat'],
+                'longitude' => $r['lng'],
+                'photo_path' => null,
+                'status' => $r['status'],
             ]);
+
+            // Fechas escalonadas para que el resumen del panel (tiempo promedio de validación)
+            // muestre valores realistas en vez de 0 h: created_at no es asignable en masa.
+            $createdAt = now()->subHours(6 * (count($reports) - $i));
+            $report->forceFill([
+                'created_at' => $createdAt,
+                'updated_at' => $createdAt,
+                'validated_at' => $pending ? null : $createdAt->copy()->addHours(2 + $i % 5),
+            ])->save();
         }
     }
 }

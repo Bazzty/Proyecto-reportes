@@ -70,6 +70,17 @@ docker compose exec app php artisan test
 docker compose exec app php artisan test tests/Feature/AuthTest.php
 ```
 
+### Administradores
+
+El rol admin se asigna por consola a un usuario ya registrado (nunca desde la API):
+
+```bash
+docker compose exec app php artisan user:admin correo@ejemplo.cl            # otorgar
+docker compose exec app php artisan user:admin correo@ejemplo.cl --revoke   # quitar
+```
+
+`php artisan db:seed` carga los datos de demo (usuarios con contraseña `password`) solo fuera de producción.
+
 ### URLs
 
 | Service    | URL                       |
@@ -90,6 +101,8 @@ Protected routes use `middleware('auth:sanctum')`. Public routes are `register` 
 | `users`      | id, name, email, password |
 | `reports`    | id, user_id, category_id, description, latitude, longitude, photo_path, status (Pendiente/En Progreso/Resuelto) |
 | `categories` | id, name (basura, escombros, aguas, otro) |
+| `roles` | id, name (`user`, `admin`; únicos, sembrados en la migración) |
+| `role_user` | user_id, role_id (PK compuesta; todo usuario nuevo recibe `user`) |
 
 ### Current state
 
@@ -105,6 +118,32 @@ npm install   # only needed after cloning — dependencies are in package.json
 npx expo start
 ```
 
+### Generar APK (Android) y actualizaciones automáticas
+
+El proyecto usa Expo SDK 58 (requiere Node 22+) y está enlazado a EAS (`@bazztyy/frontend`). `eas.json` tiene el perfil `preview`, que genera un APK instalable en el canal `preview`.
+
+`EXPO_PUBLIC_API_URL` del APK sale de `eas.json` (no de `.env`, que no se sube a EAS) y apunta al backend desplegado en Azure (`https://lagoenlinea.chilecentral.cloudapp.azure.com/api`, ver `docs/DEPLOY.md`). El mapa es Leaflet en un WebView, así que el APK no necesita API key de Google Maps.
+
+Desarrollo: `npx expo start` usa el backend de `frontend/.env` (Docker local); `npm run start:azure` arranca Expo Go contra el servidor de Azure leyendo la URL de `eas.json`, sin editar `.env`.
+
+```bash
+cd frontend
+npx eas-cli build -p android --profile preview   # entrega un link/QR para instalar el APK
+```
+
+Cambios solo de JavaScript llegan a los APK ya instalados sin reinstalar (`expo-updates`): la app los descarga al abrirse y los aplica en la siguiente apertura. Publicar siempre con el script, que toma la URL del backend de `eas.json` (un `eas-cli update` directo usaría la IP de `.env` y dejaría a todos los APK sin conexión):
+
+```bash
+cd frontend
+npm run update:preview -- --message "descripción"
+```
+
+El script solo publica desde `develop` y sin cambios sin commitear (la OTA llega a todos los APK). Para una excepción puntual: `UPDATE_ANY_BRANCH=1 npm run update:preview -- --message "..."`.
+
+Si cambia código nativo (paquetes con módulos nativos, `app.json`, versión de Expo) hay que subir `version` en `app.json` y compilar un APK nuevo.
+
+En iPhone se usa Expo Go (SDK 58): `npx expo start` (o `--tunnel` fuera de la red local) y escanear el QR.
+
 Structure: `frontend/src/screens/`, `frontend/src/components/`, `frontend/src/services/`. All API calls go through `src/services/api.js` (axios instance with Sanctum token support already configured).
 
 ## Git workflow
@@ -115,4 +154,28 @@ Structure: `frontend/src/screens/`, `frontend/src/components/`, `frontend/src/se
 
 Every task needs an open GitHub Issue and a `feat/` branch before coding starts.
 
-Commit format: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:` prefixes are required.
+Commit format: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `style:`, `ci:` prefixes are required.
+
+## CI (GitHub Actions)
+
+Workflows en `.github/workflows/` se ejecutan en cada PR hacia `develop` y `main`. Para correr los mismos checks en local:
+
+```bash
+# Backend: tests y estilo
+docker compose exec app php artisan test
+docker compose exec app vendor/bin/pint --test      # sin --test aplica los arreglos
+
+# BD: migraciones + seed desde cero
+docker compose exec app php artisan migrate:fresh --seed
+
+# Tests contra MySQL (BD aparte "reportes_test"; ejercita enum/decimal que SQLite no aplica). Desde backend/
+bin/test-mysql.sh
+
+# Auditoría de integridad de datos (falla con exit 1 si hay hallazgos). Desde backend/
+docker compose exec -T db sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" reportes_db' < database/audit.sql
+
+# Frontend
+cd frontend && npm ci && npm run lint && npm test
+```
+
+Protección de ramas (manual, requiere admin del repo, GitHub → Settings → Branches): `develop` y `main` con PR obligatorio, checks requeridos (`PHPUnit`, `Laravel Pint`, `Validación de BD`, `ESLint + Jest`, `Prefijos de commit`), sin push directo. `main` solo recibe PR desde `develop` (check `main solo recibe PR desde develop`).
