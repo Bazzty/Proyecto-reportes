@@ -324,7 +324,7 @@ class ZoneHeatmapTest extends TestCase
             'latitude' => $lat,
             'longitude' => $lng,
             'category_id' => $category->id,
-            'photo' => UploadedFile::fake()->create('photo.jpg', 100, 'image/jpeg'),
+            'photo' => UploadedFile::fake()->image('photo.jpg', 40, 30),
         ];
     }
 }

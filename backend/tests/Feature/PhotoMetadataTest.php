@@ -76,4 +76,52 @@ class PhotoMetadataTest extends TestCase
         $this->assertStringNotContainsString('GPS', $stored);
         $this->assertStringContainsString('IMAGEDATA', $stored);
     }
+
+    private function postPhoto(UploadedFile $photo)
+    {
+        Sanctum::actingAs(User::factory()->create());
+
+        return $this->postJson('/api/reports', [
+            'description' => 'Basura en la orilla',
+            'latitude' => -33.0458,
+            'longitude' => -71.6197,
+            'category_id' => Category::firstOrCreate(['name' => 'basura'])->id,
+            'photo' => $photo,
+        ]);
+    }
+
+    public function test_png_with_text_metadata_is_reencoded_as_jpeg_without_it()
+    {
+        Storage::fake('public');
+        $image = imagecreatetruecolor(4, 4);
+        ob_start();
+        imagepng($image);
+        $png = (string) ob_get_clean();
+        // Chunk tEXt con un "GPS" de mentira insertado antes de IEND.
+        $text = "Comment\x00GPS-33.0458,-71.6197";
+        $chunk = pack('N', strlen($text)).'tEXt'.$text.pack('N', crc32('tEXt'.$text));
+        $png = substr($png, 0, -12).$chunk.substr($png, -12);
+
+        $this->postPhoto(UploadedFile::fake()->createWithContent('foto.png', $png))->assertCreated();
+
+        $files = Storage::disk('public')->files('photos');
+        $this->assertCount(1, $files);
+        $this->assertStringEndsWith('.jpg', $files[0]);
+        $stored = Storage::disk('public')->get($files[0]);
+        $this->assertStringStartsWith("\xFF\xD8", $stored);
+        $this->assertStringNotContainsString('GPS', $stored);
+    }
+
+    public function test_unreadable_jpeg_is_rejected_instead_of_stored_as_is()
+    {
+        Storage::fake('public');
+        // Declara un segmento EXIF más largo que el archivo: el limpiador no puede recorrerlo y GD no lo lee.
+        $broken = "\xFF\xD8\xFF\xE1\x40\x00Exif\x00\x00GPS-33.0458,-71.6197";
+
+        $this->postPhoto(UploadedFile::fake()->createWithContent('foto.jpg', $broken))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('photo');
+
+        $this->assertSame([], Storage::disk('public')->files('photos'));
+    }
 }

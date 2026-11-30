@@ -31,7 +31,7 @@ class ReportApiTest extends TestCase
             'latitude' => -33.4569,
             'longitude' => -70.6483,
             'category_id' => $category->id,
-            'photo' => UploadedFile::fake()->create('photo.jpg', 100, 'image/jpeg'),
+            'photo' => UploadedFile::fake()->image('photo.jpg', 40, 30),
         ]);
 
         $response->assertStatus(201)
@@ -274,6 +274,24 @@ class ReportApiTest extends TestCase
         $this->assertNotSame($changed, $version());
     }
 
+    public function test_version_ignores_reports_the_caller_cannot_see()
+    {
+        $category = Category::create(['name' => 'basura']);
+        $author = User::factory()->create();
+        $this->sampleReport($category, $author);
+        $version = fn () => $this->getJson('/api/reports/version')->assertOk()->json('version');
+        $before = $version();
+
+        // Un pendiente ajeno no está en el mapa público: la huella del invitado no cambia.
+        $pending = $this->sampleReport($category, $author);
+        $pending->update(['validation_status' => 'pendiente']);
+        $this->assertSame($before, $version());
+
+        // Su autor sí lo ve (en /user/reports), así que para él la huella es distinta.
+        Sanctum::actingAs($author);
+        $this->assertNotSame($before, $version());
+    }
+
     public function test_version_changes_when_another_report_changes_in_the_same_second()
     {
         $category = Category::create(['name' => 'basura']);
@@ -299,7 +317,7 @@ class ReportApiTest extends TestCase
             'latitude' => -33.4569,
             'longitude' => -70.6483,
             'category_id' => $category->id,
-            'photo' => UploadedFile::fake()->create('photo.jpg', 100, 'image/jpeg'),
+            'photo' => UploadedFile::fake()->image('photo.jpg', 40, 30),
         ], $overrides);
     }
 

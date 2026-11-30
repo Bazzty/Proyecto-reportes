@@ -18,6 +18,9 @@ class ConfirmationController extends Controller
         $userId = $user->id;
 
         abort_if((int) $report->user_id === (int) $userId, 403, 'No puedes confirmar tu propio reporte.');
+        // Un admin ve los pendientes y rechazados, pero solo los reportes públicos admiten confirmaciones:
+        // si no, el conteo (y el orden por confirmaciones del panel) se inflaría antes de moderar.
+        abort_if($report->validation_status !== 'valido', 409, 'Solo se pueden confirmar reportes validados.');
 
         try {
             $confirmed = DB::transaction(function () use ($userId, $report) {

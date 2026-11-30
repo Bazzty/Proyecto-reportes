@@ -137,7 +137,7 @@ export const enqueue = async ({ description, latitude, longitude, categoryId, ph
 };
 
 export const syncPending = async () => {
-  if (syncing) return { synced: 0, remaining: (await readQueue()).filter((q) => !q.failed).length };
+  if (syncing) return { synced: 0, remaining: await getPendingCount() };
 
   syncing = true;
   emit();
@@ -151,7 +151,8 @@ export const syncPending = async () => {
       // Logout (clearQueue) durante el sync: se aborta para no enviar con otra sesión.
       if (session !== mySession) break;
       if (item.failed) continue;
-      // Solo se envía con la cuenta de quien lo creó (la de otro usuario se descarta al iniciar sesión).
+      // Solo se envía con la cuenta de quien lo creó: los de otro usuario se conservan (sin enviarse)
+      // hasta que su dueño vuelva a entrar, o se borran al cerrar sesión (clearQueue).
       if (item.ownerId && item.ownerId !== userId) continue;
 
       // El ítem pudo haberse quitado mientras se iteraba el snapshot inicial.
@@ -203,5 +204,6 @@ export const syncPending = async () => {
     emit();
   }
 
-  return { synced, remaining: (await readQueue()).filter((q) => !q.failed).length };
+  // Solo los de la sesión actual: los de otra cuenta no se envían con esta, así que no son "pendientes" aquí.
+  return { synced, remaining: await getPendingCount() };
 };

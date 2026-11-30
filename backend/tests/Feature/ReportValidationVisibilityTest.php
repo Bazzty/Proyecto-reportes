@@ -121,7 +121,8 @@ class ReportValidationVisibilityTest extends TestCase
         $this->postJson("/api/reports/{$report->id}/comments", ['body' => 'hola'])->assertCreated();
     }
 
-    public function test_admin_can_confirm_rejected_report()
+    // El admin ve el reporte rechazado (no 404), pero solo los validados admiten confirmaciones (409).
+    public function test_admin_sees_rejected_report_but_cannot_confirm_it()
     {
         $owner = User::factory()->create();
         $category = Category::create(['name' => 'basura']);
@@ -131,7 +132,7 @@ class ReportValidationVisibilityTest extends TestCase
         $admin->roles()->attach(Role::firstOrCreate(['name' => Role::ADMIN])->id);
         Sanctum::actingAs($admin, ['*']);
 
-        $this->postJson("/api/reports/{$report->id}/confirm")->assertOk();
+        $this->postJson("/api/reports/{$report->id}/confirm")->assertStatus(409);
     }
 
     // Las rutas públicas deben leer el token con el guard sanctum (no con el guard web).

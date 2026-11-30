@@ -11,7 +11,8 @@ export const SESSION_KEYS = ['userName', 'userId', 'isAdmin', 'reportStatusSnaps
 // Se usa al cerrar sesión y cuando el token vence (401), para que un segundo usuario en el mismo
 // dispositivo no publique los reportes pendientes del anterior ni vea sus notificaciones.
 // Con un token vencido (`keepQueue`) la cola se conserva: son reportes del mismo usuario que se
-// enviarán cuando vuelva a entrar; si entra otra cuenta, claimQueue los descarta.
+// enviarán cuando vuelva a entrar. Si entra otra cuenta, claimQueue no se los asigna: quedan guardados
+// sin mostrarse ni enviarse hasta que vuelva su dueño (o alguien cierre sesión, que vacía la cola).
 export async function clearSession({ keepQueue = false } = {}) {
   if (!keepQueue) {
     try { await clearQueue(); } catch { /* se sigue limpiando el resto */ }

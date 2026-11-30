@@ -198,7 +198,8 @@ describe('offlineQueue', () => {
       await AsyncStorage.setItem('userId', '8');
       const skipped = await syncPending();
       expect(api.post).not.toHaveBeenCalled();
-      expect(skipped.remaining).toBe(1);
+      // `remaining` es de la sesión actual: el reporte de la cuenta 7 no cuenta para la 8.
+      expect(skipped.remaining).toBe(0);
 
       // Vuelve su dueño: se envía.
       await AsyncStorage.setItem('userId', '7');
