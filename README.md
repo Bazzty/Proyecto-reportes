@@ -1,140 +1,160 @@
-# Lago en Línea — Sistema de Reportes Ambientales
+<div align="center">
 
-App móvil para reportar incidencias ambientales (basura, escombros, contaminación) con foto y GPS. Incluye mapa interactivo con marcadores, filtros por categoría, confirmaciones de reportes entre usuarios y comentarios.
+# 🌊 Lago en Línea
 
-**Stack:** Laravel 12 · Sanctum · React Native Expo · Docker · MySQL
+**Reportes ambientales ciudadanos con foto, GPS y mapa de calor.**
 
----
+Si ves basura, escombros o aguas contaminadas, lo fotografías, la app toma la ubicación<br>
+y el reporte llega al mapa una vez validado por un administrador.
 
-## Requisitos
+![Laravel](https://img.shields.io/badge/Laravel-12-FF2D20?logo=laravel&logoColor=white)
+![React Native](https://img.shields.io/badge/React_Native-Expo_SDK_58-000020?logo=expo&logoColor=white)
+![MySQL](https://img.shields.io/badge/MySQL-4479A1?logo=mysql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
 
-- [Docker Desktop](https://www.docker.com/)
-- [Node.js 18+](https://nodejs.org/)
-- [Expo Go](https://expo.dev/client) en el dispositivo móvil
+</div>
 
----
+## 📱 La app
 
-## Primer paso: Backend (Docker)
+| Mapa y marcadores | Mapa de calor | Nuevo reporte | Mis reportes |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/img/mapa.jpg" width="200" alt="Mapa con marcadores y filtros"> | <img src="docs/img/calor.jpg" width="200" alt="Mapa de calor"> | <img src="docs/img/nuevo-reporte.jpg" width="200" alt="Formulario de nuevo reporte"> | <img src="docs/img/mis-reportes.jpg" width="200" alt="Lista de mis reportes"> |
+| **Inicio de sesión** | **Detalle** | **Panel de administración** | **Ayuda** |
+| <img src="docs/img/login.jpg" width="200" alt="Inicio de sesión"> | <img src="docs/img/detalle.jpg" width="200" alt="Detalle de un reporte"> | <img src="docs/img/admin.jpg" width="200" alt="Revisión de reportes"> | <img src="docs/img/ayuda.jpg" width="200" alt="Pantalla de ayuda"> |
 
-Para poder ejecutar la aplicacion, primero se debe levantar el servidor del backend.
+## ✨ Funcionalidades
+
+**Ciudadanos**
+- Reportes con foto (cámara o galería), ubicación GPS o elegida en el mapa, categoría y descripción
+- Categorías: basura, escombros, aguas y otro
+- Mapa con marcadores, mapa de calor por foco o por zona y filtros por categoría
+- Botón "Yo también lo vi" y comentarios en cada reporte
+- Modo sin conexión: el reporte se guarda en el teléfono y se envía al volver la señal
+- Avisos cuando cambia el estado de tus reportes
+- Modo invitado de solo lectura
+
+**Administradores**
+- Validar o rechazar (con motivo) los reportes recibidos
+- Cambiar el estado: Pendiente, En Progreso o Resuelto
+- Buscar, filtrar y revisar el historial
+
+## 🏗️ Arquitectura
+
+```
+App React Native (Expo)  ──HTTP(S)──▶  Nginx  ──▶  Laravel 12 (PHP-FPM)  ──▶  MySQL
+```
+
+La API es JSON puro con autenticación por token (Sanctum). El mapa usa Leaflet con tiles de Esri, así que **no requiere API key de Google Maps**.
+
+| Carpeta | Contenido |
+|---|---|
+| `backend/` | API REST en Laravel 12 y Docker Compose |
+| `frontend/` | App móvil React Native (Expo) |
+| `docs/` | [Contrato de la API](docs/API.md) y [guía de despliegue](docs/DEPLOY.md) |
+
+## 🚀 Puesta en marcha
+
+**Requisitos:** [Docker Desktop](https://www.docker.com/), [Node.js 22.13+](https://nodejs.org/) y [Expo Go](https://expo.dev/go) (SDK 58) en el teléfono.
+
+### 1. Backend
 
 ```bash
-# 1. Configurar entorno
 cp backend/.env.example backend/.env
-# Debes completar el DB_PASSWORD y DB_ROOT_PASSWORD en backend/.env con una contraseña.
-# Puede ser cualquiera, solo deben estar y ser iguales
-# Si surgiera algun error (ej: no anotaste la contraseña al levantar el servidor), para que el cambio afecte ejecuta estos dos:
-docker compose down
-docker compose up -d --build
+```
 
-# 2. Construir y levantar
+Completa `DB_PASSWORD` y `DB_ROOT_PASSWORD` en `backend/.env` y luego:
+
+```bash
 cd backend
 docker compose up -d --build
-
-# 3. Primera vez
-docker compose exec app composer install #Muy importante asegurarse de instalar las dependencias en el contenedor. Demora unos minutos.
+docker compose exec app composer install
 docker compose exec app php artisan key:generate
 docker compose exec app php artisan migrate
 docker compose exec app php artisan storage:link
-
-# 4. (Opcional) Datos de prueba
 docker compose exec app php artisan db:seed
 ```
 
+`db:seed` carga categorías y zonas; fuera de producción agrega además usuarios y reportes de demo.
+
 | Servicio | URL |
-|----------|-----|
+|---|---|
 | API | http://localhost:8000/api |
 | phpMyAdmin | http://localhost:8080 |
 
----
+### 2. App móvil
 
-## Frontend (Expo)
-
-Ahora, con el backend corriendo, hay que ejecutar la aplicación. Usaremos la aplicación movil Expo Go para probar y ejecutar cambios en tiempo real.
-Expo Go nos permite verlo en nuestro telefono celular con solo escanear un qr y sincronizarse con nuestro entorno levantado.
-
-```bash
-cd frontend
-```
-
-Antes de instalar, recomendamos crear un archivo `.env` en la carpeta de frontend con la IP local de tu máquina:
+Crea `frontend/.env` con la IP local de tu computador:
 
 ```env
 EXPO_PUBLIC_API_URL=http://192.168.X.X:8000/api
 ```
 
 ```bash
+cd frontend
 npm install
 npx expo start
 ```
 
-Escanear el QR con **Expo Go**. El dispositivo y la computadora deben estar en la misma red WiFi.
+Escanea el QR con Expo Go, con el teléfono y el computador en la misma red.
 
-**¿Contra qué backend corre la app?**
+| Comando | Backend que usa |
+|---|---|
+| `npx expo start` | El de `frontend/.env` (desarrollo) |
+| `npm run start:azure` | El servidor desplegado (URL de `eas.json`); los datos quedan en producción |
+| `npx eas-cli build -p android --profile preview` | Genera el APK contra el servidor desplegado |
 
-| Comando | Backend | Cuándo usarlo |
-|---|---|---|
-| `npx expo start` | El de tu `.env` (Docker local) | Desarrollo diario |
-| `npm run start:azure` | Servidor en Azure (URL de `eas.json`) | Probar contra el servidor real. Los datos que crees quedan en producción |
-| APK (`eas build`) | Servidor en Azure (URL de `eas.json`) | Distribuir la app |
+### Usuarios de demo
 
-Ver [docs/DEPLOY.md](docs/DEPLOY.md) para el despliegue del backend y la generación del APK.
+Todos usan la contraseña `password` y solo existen fuera de producción.
 
----
-## Usuarios de prueba (seeder)
+| Email | Rol |
+|---|---|
+| bastian@demo.cl | Administrador |
+| catalina@demo.cl · oskar@demo.cl · alonso@demo.cl | Usuario |
 
-| Email | Contraseña |
-|-------|------------|
-| bastian@demo.cl | password |
-| catalina@demo.cl | password |
-| oskar@demo.cl | password |
-| alonso@demo.cl | password |
+Para dar (o quitar con `--revoke`) el rol de administrador a un usuario registrado:
 
----
-
-## Funcionalidades
-
-- Registro, login y logout con token Sanctum
-- Modo invitado (solo lectura, sin registro)
-- Mapa con marcadores coloreados por estado (Pendiente / En Progreso / Resuelto)
-- Filtros por categoría (basura, escombros, aguas, otro)
-- Mapa interactivo (Leaflet + tiles de Esri, sin Google Maps) con heatmap de densidad (cada reporte es un punto con su zona) y marcadores
-- Para asignar la zona a los reportes existentes tras el deploy: `php artisan db:seed --class=ZoneSeeder` y luego `php artisan zones:assign` (backfill)
-- Crear reporte con foto (cámara o galería), georreferenciación GPS automática y categoría
-- Modo sin conexión: los reportes se guardan localmente y se sincronizan al recuperar la conexión
-- Mis Reportes con foto, estado y lightbox de imagen
-- Detalle de reporte con botón "Yo también lo vi" y comentarios
-- Cambio de estado del reporte (Pendiente / En Progreso / Resuelto) por administradores
-- Panel de administración: recibir reportes y validarlos o rechazarlos (con motivo)
-- Novedades in-app: aviso cuando cambia el estado de tus reportes
-- Polling automático cada 5 segundos para mantener el mapa actualizado
-
----
-
-## Flujo Git
-
+```bash
+docker compose exec app php artisan user:admin correo@ejemplo.cl
 ```
-main ← develop ← feat/*
+
+## ♻️ Reutilizar en tu ciudad
+
+| Qué cambiar | Dónde |
+|---|---|
+| Centro inicial del mapa | `frontend/src/components/leafletMapHtml.js` |
+| Zonas del mapa de calor (GeoJSON) | `backend/database/data/zones.geojson`, luego `php artisan db:seed --class=ZoneSeeder` |
+| Categorías | `backend/database/seeders/CategorySeeder.php` |
+| Correo de soporte | `frontend/src/screens/AyudaScreen.js` |
+| Nombre, íconos y proyecto de Expo/EAS | `frontend/app.json` |
+| URL del backend para el APK | `frontend/eas.json` |
+| Dominio de producción | `APP_DOMAIN` en `backend/.env` ([guía](docs/DEPLOY.md)) |
+
+## 🧪 Pruebas y estilo
+
+```bash
+cd backend
+docker compose exec app php artisan test
+docker compose exec app vendor/bin/pint --test
 ```
 
 ```bash
-git checkout develop && git pull origin develop
-git checkout -b feat/nombre-tarea
-# ... commits ...
-git push origin feat/nombre-tarea
-# Abrir PR hacia develop
+cd frontend
+npm run lint
+npm test
 ```
 
-Prefijos: `feat:` `fix:` `docs:` `chore:` `refactor:`
+## 🤝 Contribuir
 
----
+`main` ← `develop` ← `feat/*`. Cada cambio entra por Pull Request hacia `develop`, con commits prefijados (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `style:`, `ci:`).
 
-## Equipo
+## 👥 Equipo principal
 
-| Nombre | Rol |
-|--------|-----|
-| Bastian Contreras | Líder + Backend |
-| Mathias | Backend — Auth |
-| Alonso | Frontend — Login/Registro |
-| Catalina | Frontend — Mapa |
-| Oskar | Frontend — Nuevo Reporte |
+<table>
+  <tr>
+    <td align="center" width="200"><a href="https://github.com/Bazzty"><img src="https://github.com/Bazzty.png" width="100" alt=""><br><b>Bastian Contreras</b></a><br>Líder · Backend y arquitectura</td>
+    <td align="center" width="200"><a href="https://github.com/OskarRehbein"><img src="https://github.com/OskarRehbein.png" width="100" alt=""><br><b>Oskar Rehbein</b></a><br>Nuevo reporte, cámara y GPS</td>
+    <td align="center" width="200"><a href="https://github.com/matiasmoraga337-bit"><img src="https://github.com/matiasmoraga337-bit.png" width="100" alt=""><br><b>Matías Moraga</b></a><br>Mapa, heatmap y administración</td>
+    <td align="center" width="200"><a href="https://github.com/Newt90xz"><img src="https://github.com/Newt90xz.png" width="100" alt=""><br><b>Alonso Cárdenas</b></a><br>Sesión, Expo y despliegue</td>
+  </tr>
+</table>
