@@ -145,7 +145,7 @@ class ReportController extends Controller
 
         if ($clean === null) {
             throw ValidationException::withMessages([
-                'photo' => 'No se pudo procesar la foto. Envía una imagen JPEG o PNG válida.',
+                'photo' => 'No se pudo procesar la foto. Envía una imagen JPEG o PNG válida de hasta 16 megapíxeles.',
             ]);
         }
 

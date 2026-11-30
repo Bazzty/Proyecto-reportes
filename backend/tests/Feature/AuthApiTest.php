@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
@@ -213,5 +214,21 @@ class AuthApiTest extends TestCase
         $user = User::factory()->create();
 
         $this->assertTrue($user->hasRole('user'));
+    }
+
+    // Un email inexistente verifica contra un hash de relleno guardado en caché: se calcula una sola vez,
+    // no en cada intento (eso sumaría un bcrypt y haría más lento el caso que se quiere disimular).
+    public function test_login_with_unknown_email_reuses_a_cached_dummy_hash()
+    {
+        $key = 'auth:login-dummy-hash:'.config('hashing.bcrypt.rounds');
+        $this->assertFalse(Cache::has($key));
+
+        $this->postJson('/api/login', ['email' => 'nadie@example.com', 'password' => 'secreta123'])->assertUnauthorized();
+        $hash = Cache::get($key);
+        $this->assertNotNull($hash);
+        $this->assertTrue(Hash::isHashed($hash));
+
+        $this->postJson('/api/login', ['email' => 'otro@example.com', 'password' => 'secreta123'])->assertUnauthorized();
+        $this->assertSame($hash, Cache::get($key));
     }
 }

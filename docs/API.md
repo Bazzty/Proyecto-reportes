@@ -207,12 +207,12 @@ El reporte nace siempre con `validation_status = "pendiente"`, también si lo cr
 }
 ```
 
-La foto nunca se guarda tal cual: un JPEG se guarda sin sus metadatos (EXIF con el GPS, XMP, IPTC) y cualquier otro formato aceptado se re-codifica como JPEG. Si el servidor no puede leer la imagen, responde `422` en `photo`:
+La foto nunca se guarda tal cual: un JPEG se guarda sin sus metadatos (EXIF con el GPS, XMP, IPTC) y cualquier otro formato aceptado se re-codifica como JPEG (con el lado mayor reducido a 2000 px). Si el servidor no puede leer la imagen o pasa de 16 megapíxeles, responde `422` en `photo`:
 ```json
 {
-  "message": "No se pudo procesar la foto. Envía una imagen JPEG o PNG válida.",
+  "message": "No se pudo procesar la foto. Envía una imagen JPEG o PNG válida de hasta 16 megapíxeles.",
   "errors": {
-    "photo": ["No se pudo procesar la foto. Envía una imagen JPEG o PNG válida."]
+    "photo": ["No se pudo procesar la foto. Envía una imagen JPEG o PNG válida de hasta 16 megapíxeles."]
   }
 }
 ```
