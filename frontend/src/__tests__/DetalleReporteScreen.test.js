@@ -23,6 +23,8 @@ const REPORT = {
   confirmations_count: 1,
   confirmed_by_me: false,
 };
+// Solo los reportes validados admiten confirmaciones ("Yo también lo vi").
+const VALIDATED = { ...REPORT, validation_status: 'valido' };
 const COMMENTS = [{ id: 1, body: 'Lo vi ayer también', user: { id: 3, name: 'Diego' }, created_at: '2026-10-02T12:00:00.000Z' }];
 
 const mockGet = ({ report = REPORT, comments = COMMENTS } = {}) => {
@@ -196,6 +198,7 @@ describe('DetalleReporteScreen', () => {
   });
 
   it('un invitado no puede confirmar: pide iniciar sesión y no llama a la API', async () => {
+    mockGet({ report: VALIDATED });
     await setup({ session: false });
     await fireEvent.press(await screen.findByText('Yo también lo vi'));
 
@@ -210,6 +213,7 @@ describe('DetalleReporteScreen', () => {
   });
 
   it('un usuario con sesión puede confirmar y se actualiza el contador', async () => {
+    mockGet({ report: VALIDATED });
     api.post.mockResolvedValue({ data: { confirmed: true, count: 2 } });
     await setup();
     await fireEvent.press(await screen.findByText('Yo también lo vi'));
@@ -220,7 +224,7 @@ describe('DetalleReporteScreen', () => {
   });
 
   it('si ya confirmé el reporte el botón aparece marcado con el contador', async () => {
-    mockGet({ report: { ...REPORT, confirmations_count: 4, confirmed_by_me: true } });
+    mockGet({ report: { ...VALIDATED, confirmations_count: 4, confirmed_by_me: true } });
     await setup();
 
     expect(await screen.findByText('Lo confirmaste')).toBeTruthy();
@@ -230,7 +234,7 @@ describe('DetalleReporteScreen', () => {
   });
 
   it('un usuario puede deshacer su confirmación y baja el contador', async () => {
-    mockGet({ report: { ...REPORT, confirmations_count: 2, confirmed_by_me: true } });
+    mockGet({ report: { ...VALIDATED, confirmations_count: 2, confirmed_by_me: true } });
     api.post.mockResolvedValue({ data: { confirmed: false, count: 1 } });
     await setup();
     await fireEvent.press(await screen.findByText('Lo confirmaste'));
@@ -241,7 +245,7 @@ describe('DetalleReporteScreen', () => {
   });
 
   it('sin confirmaciones el botón no muestra contador', async () => {
-    mockGet({ report: { ...REPORT, confirmations_count: 0 } });
+    mockGet({ report: { ...VALIDATED, confirmations_count: 0 } });
     await setup();
 
     expect(await screen.findByText('Yo también lo vi')).toBeTruthy();
@@ -249,6 +253,7 @@ describe('DetalleReporteScreen', () => {
   });
 
   it('mientras se envía la confirmación ignora toques repetidos', async () => {
+    mockGet({ report: VALIDATED });
     let resolvePost;
     api.post.mockImplementation(() => new Promise((resolve) => { resolvePost = resolve; }));
     await setup();
@@ -266,6 +271,7 @@ describe('DetalleReporteScreen', () => {
   });
 
   it('mientras espera la respuesta el botón pasa a grises con indicador de carga', async () => {
+    mockGet({ report: VALIDATED });
     let resolvePost;
     api.post.mockImplementation(() => new Promise((resolve) => { resolvePost = resolve; }));
     await setup();
@@ -285,6 +291,7 @@ describe('DetalleReporteScreen', () => {
   });
 
   it('si falla la confirmación el botón vuelve a su color normal', async () => {
+    mockGet({ report: VALIDATED });
     api.post.mockRejectedValue(new Error('fail'));
     await setup();
     await fireEvent.press(await screen.findByText('Yo también lo vi'));
@@ -309,7 +316,25 @@ describe('DetalleReporteScreen', () => {
     expect(await screen.findByText('3 personas confirmaron este reporte')).toBeTruthy();
   });
 
+  it('si la API rechaza la confirmación muestra su mensaje', async () => {
+    mockGet({ report: VALIDATED });
+    api.post.mockRejectedValue({ response: { status: 409, data: { message: 'Solo se pueden confirmar reportes validados.' } } });
+    await setup();
+    await fireEvent.press(await screen.findByText('Yo también lo vi'));
+
+    await waitFor(() =>
+      expect(Alert.alert).toHaveBeenCalledWith('Error', 'Solo se pueden confirmar reportes validados.')
+    );
+  });
+
+  it('en un reporte no validado no se muestra el botón de confirmar', async () => {
+    await setup();
+    await screen.findByText('Basura acumulada');
+    expect(screen.queryByText('Yo también lo vi')).toBeNull();
+  });
+
   it('si falla la confirmación avisa al usuario', async () => {
+    mockGet({ report: VALIDATED });
     api.post.mockRejectedValue(new Error('fail'));
     await setup();
     await fireEvent.press(await screen.findByText('Yo también lo vi'));
