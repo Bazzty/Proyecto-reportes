@@ -338,7 +338,7 @@ class AdminReportTest extends TestCase
             'latitude' => -41.3,
             'longitude' => -72.9,
             'category_id' => $category->id,
-            'photo' => UploadedFile::fake()->create('photo.jpg', 100, 'image/jpeg'),
+            'photo' => UploadedFile::fake()->image('photo.jpg', 40, 30),
         ];
     }
 

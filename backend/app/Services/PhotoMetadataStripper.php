@@ -69,4 +69,32 @@ class PhotoMetadataStripper
 
         return null;
     }
+
+    /**
+     * Re-codifica cualquier imagen que GD sepa leer (JPEG, PNG, GIF, WebP si GD lo soporta) como JPEG.
+     * GD no copia metadatos al escribir, así que el resultado no lleva EXIF/XMP/IPTC ni chunks de texto.
+     * Devuelve null si los bytes no son una imagen legible.
+     */
+    public function reencodeAsJpeg(string $bytes, int $quality = 85): ?string
+    {
+        if ($bytes === '' || ! function_exists('imagecreatefromstring')) {
+            return null;
+        }
+
+        $image = @imagecreatefromstring($bytes);
+        if ($image === false) {
+            return null;
+        }
+
+        // Fondo blanco: un PNG/GIF con transparencia no queda con fondo negro al pasar a JPEG.
+        $canvas = imagecreatetruecolor(imagesx($image), imagesy($image));
+        imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
+        imagecopy($canvas, $image, 0, 0, 0, 0, imagesx($image), imagesy($image));
+
+        ob_start();
+        $ok = imagejpeg($canvas, null, $quality);
+        $jpeg = (string) ob_get_clean();
+
+        return $ok && $jpeg !== '' ? $jpeg : null;
+    }
 }

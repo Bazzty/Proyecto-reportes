@@ -41,7 +41,11 @@ class AuthController extends Controller
 
         $user = User::where('email', $data['email'])->first();
 
-        if (! $user || ! Hash::check($data['password'], $user->password)) {
+        // Con un email inexistente se verifica igual contra un hash de relleno: ambos caminos tardan lo
+        // mismo y el tiempo de respuesta no revela qué emails están registrados.
+        $passwordOk = Hash::check($data['password'], $user?->password ?? self::dummyHash());
+
+        if (! $user || ! $passwordOk) {
             return response()->json(['message' => 'Credenciales incorrectas.'], 401);
         }
 
@@ -51,6 +55,14 @@ class AuthController extends Controller
             'user' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'is_admin' => $user->isAdmin()],
             'token' => $token,
         ], 200);
+    }
+
+    /** Hash con el mismo costo que los reales (BCRYPT_ROUNDS), calculado una vez por proceso. */
+    private static function dummyHash(): string
+    {
+        static $hash = null;
+
+        return $hash ??= Hash::make('dummy-password-for-timing');
     }
 
     public function logout(Request $request)

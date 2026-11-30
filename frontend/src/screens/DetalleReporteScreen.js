@@ -140,8 +140,8 @@ function DetalleReporte({ route, navigation }) {
         confirmations_count: data.count,
         confirmed_by_me:     data.confirmed,
       }));
-    } catch {
-      Alert.alert('Error', 'No se pudo registrar tu confirmación.');
+    } catch (error) {
+      Alert.alert('Error', error.response?.data?.message || 'No se pudo registrar tu confirmación.');
     } finally {
       setConfirming(false);
     }
@@ -362,9 +362,10 @@ function DetalleReporte({ route, navigation }) {
           </View>
         )}
 
-        {/* Confirmaciones — oculto si es tu propio reporte */}
+        {/* Confirmaciones — oculto si es tu propio reporte o si aún no está validado (un admin ve
+            pendientes y rechazados, pero el backend solo acepta confirmar los validados: 409) */}
 
-        {!isOwner && <TouchableOpacity
+        {!isOwner && report.validation_status === 'valido' && <TouchableOpacity
           style={[styles.confirmBtn, confirmed && styles.confirmBtnActive, confirming && styles.confirmBtnBusy]}
           onPress={handleConfirm}
           disabled={confirming}

@@ -11,7 +11,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ReportController extends Controller
 {
@@ -50,6 +52,14 @@ class ReportController extends Controller
         // Los reportes no validados no son visibles públicamente (sí para el dueño o un admin).
         if (! $report->isVisibleTo($user)) {
             abort(404);
+        }
+
+        // A un admin se le devuelve además el historial (quién moderó y quién cambió el estado): el panel
+        // refresca la tarjeta con este endpoint y, sin esos campos, el historial quedaba desactualizado.
+        if ($user?->isAdmin()) {
+            $report->load(['validatedBy:id,name', 'statusUpdatedBy:id,name']);
+
+            return response()->json($this->formatAdminReport($report, $uid));
         }
 
         return response()->json($this->formatReport($report, $uid));
@@ -121,23 +131,28 @@ class ReportController extends Controller
     }
 
     /**
-     * Guarda la foto en el disco público. A un JPEG se le quitan antes el EXIF (con el GPS del
-     * teléfono) y el IPTC, porque las fotos de los reportes validados son públicas.
+     * Guarda la foto en el disco público sin metadatos (EXIF con el GPS del teléfono, XMP, IPTC),
+     * porque las fotos de los reportes validados son públicas. Nunca se guardan los bytes originales:
+     * un JPEG se limpia sin re-codificar; cualquier otra imagen (o un JPEG que no se pueda recorrer)
+     * se re-codifica como JPEG con GD. Si tampoco se puede, se rechaza con 422.
      */
     private function storePhoto(UploadedFile $photo, PhotoMetadataStripper $stripper): string
     {
-        if ($photo->getMimeType() === 'image/jpeg') {
-            $clean = $stripper->stripJpeg((string) file_get_contents($photo->getRealPath()));
+        $bytes = (string) file_get_contents($photo->getRealPath());
 
-            if ($clean !== null) {
-                $path = $photo->hashName('photos');
-                Storage::disk('public')->put($path, $clean);
+        $clean = $photo->getMimeType() === 'image/jpeg' ? $stripper->stripJpeg($bytes) : null;
+        $clean ??= $stripper->reencodeAsJpeg($bytes);
 
-                return $path;
-            }
+        if ($clean === null) {
+            throw ValidationException::withMessages([
+                'photo' => 'No se pudo procesar la foto. Envía una imagen JPEG o PNG válida.',
+            ]);
         }
 
-        return $photo->store('photos', 'public');
+        $path = 'photos/'.Str::random(40).'.jpg';
+        Storage::disk('public')->put($path, $clean);
+
+        return $path;
     }
 
     public function userReports(Request $request)
@@ -189,16 +204,23 @@ class ReportController extends Controller
      * o cambiar de estado un reporte (updated_at) y al confirmar o quitar una confirmación. Son dos
      * agregados sobre índices, mucho más baratos que los listados completos que la app pide cada 5 s.
      */
-    public function version()
+    public function version(Request $request)
     {
         // Suma de timestamps y de zone_id: detectan lo que COUNT/MAX no ven (dos cambios en el mismo
         // segundo, o `zones:assign`, que cambia zone_id sin tocar updated_at).
         $epoch = DB::getDriverName() === 'sqlite'
             ? "CAST(strftime('%s', updated_at) AS INTEGER)"
             : 'UNIX_TIMESTAMP(updated_at)';
-        $reports = DB::table('reports')->selectRaw(
-            "COUNT(*) as total, MAX(id) as max_id, MAX(updated_at) as updated, SUM(COALESCE(zone_id, 0)) as zones, SUM(COALESCE($epoch, 0)) as epochs"
-        )->first();
+        // Solo lo que quien pregunta puede ver: los validados y, con sesión, los propios (pendientes o
+        // rechazados, que muestra /user/reports). Un reporte pendiente ajeno no cambia la huella, así
+        // que no obliga a todos los clientes a volver a descargar los listados ni revela que existe.
+        $uid = $request->user('sanctum')?->id;
+        $reports = DB::table('reports')
+            ->where(fn ($q) => $q->where('validation_status', 'valido')
+                ->when($uid, fn ($q) => $q->orWhere('user_id', $uid)))
+            ->selectRaw(
+                "COUNT(*) as total, MAX(id) as max_id, MAX(updated_at) as updated, SUM(COALESCE(zone_id, 0)) as zones, SUM(COALESCE($epoch, 0)) as epochs"
+            )->first();
         $confirmations = DB::table('confirmations')->selectRaw('COUNT(*) as total, MAX(id) as max_id')->first();
 
         return response()->json([

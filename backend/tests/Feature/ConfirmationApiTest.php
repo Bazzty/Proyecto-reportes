@@ -212,4 +212,15 @@ class ConfirmationApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('confirmed', true);
     }
+
+    public function test_admin_cannot_confirm_a_report_that_is_not_validated()
+    {
+        $report = $this->makeReport(User::factory()->create());
+        $report->update(['validation_status' => 'pendiente']);
+
+        Sanctum::actingAs(User::factory()->admin()->create());
+
+        $this->postJson("/api/reports/{$report->id}/confirm")->assertStatus(409);
+        $this->assertSame(0, $report->confirmations()->count());
+    }
 }

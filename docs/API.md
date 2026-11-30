@@ -207,12 +207,24 @@ El reporte nace siempre con `validation_status = "pendiente"`, también si lo cr
 }
 ```
 
+La foto nunca se guarda tal cual: un JPEG se guarda sin sus metadatos (EXIF con el GPS, XMP, IPTC) y cualquier otro formato aceptado se re-codifica como JPEG. Si el servidor no puede leer la imagen, responde `422` en `photo`:
+```json
+{
+  "message": "No se pudo procesar la foto. Envía una imagen JPEG o PNG válida.",
+  "errors": {
+    "photo": ["No se pudo procesar la foto. Envía una imagen JPEG o PNG válida."]
+  }
+}
+```
+
 ---
 
 ### Ver detalle de un reporte
 ```
 GET /reports/{id}
 ```
+Si quien pregunta es administrador, la respuesta trae además el historial de moderación, igual que en `GET /admin/reports`: `validated_by`, `status_updated_by`, `status_updated_at` y `auto_validated` (el panel refresca una tarjeta con este endpoint).
+
 No requiere token (si se envía, se calcula `confirmed_by_me`).
 
 **Response 200:**
@@ -399,7 +411,7 @@ Opcional al pasar a `valido` o `rechazado` (deshacer una moderación previa): `r
 
 **Response 409 — El estado cambió mientras tanto:** otro admin ya modificó el reporte. La fila se bloquea dentro de una transacción (`SELECT … FOR UPDATE`) y se compara con `expected_validation_status`, así que dos admins simultáneos no pueden pisarse; recarga la lista y reintenta.
 
-> **Visibilidad:** solo los reportes con `validation_status = "valido"` son públicos. Los `"pendiente"` y `"rechazado"` **no** aparecen en el heatmap ni, para otros usuarios, en `GET /reports`; su detalle (`GET /reports/{id}`), sus comentarios (`GET/POST /reports/{id}/comments`) y su confirmación (`POST /reports/{id}/confirm`) devuelven `404` salvo para el autor o un administrador. Excepción: `GET /reports` con token incluye además los reportes **pendientes del propio usuario**, para que vea en el mapa el que acaba de enviar.
+> **Visibilidad:** solo los reportes con `validation_status = "valido"` son públicos. Los `"pendiente"` y `"rechazado"` **no** aparecen en el heatmap ni, para otros usuarios, en `GET /reports`; su detalle (`GET /reports/{id}`) y sus comentarios (`GET/POST /reports/{id}/comments`) devuelven `404` salvo para el autor o un administrador. Su confirmación (`POST /reports/{id}/confirm`) da `404` a los demás y `409` a un administrador: solo se confirman reportes validados. Excepción: `GET /reports` con token incluye además los reportes **pendientes del propio usuario**, para que vea en el mapa el que acaba de enviar.
 
 ---
 
@@ -547,6 +559,11 @@ Requiere token. Sin body. Alterna la confirmación del usuario sobre el reporte.
 ```
 
 **Response 404 — El reporte no existe o no es visible:** `{ "message": "Reporte no encontrado." }` (el mismo cuerpo en ambos casos).
+
+**Response 409 — El reporte no está validado:** solo los reportes con `validation_status = "valido"` admiten confirmaciones. Lo recibe un administrador (que sí ve los pendientes y rechazados); la app no le muestra el botón en ese caso.
+```json
+{ "message": "Solo se pueden confirmar reportes validados." }
+```
 
 ---
 

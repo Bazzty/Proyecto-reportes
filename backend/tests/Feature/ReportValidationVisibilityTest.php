@@ -121,7 +121,8 @@ class ReportValidationVisibilityTest extends TestCase
         $this->postJson("/api/reports/{$report->id}/comments", ['body' => 'hola'])->assertCreated();
     }
 
-    public function test_admin_can_confirm_rejected_report()
+    // El admin ve el reporte rechazado (no 404), pero solo los validados admiten confirmaciones (409).
+    public function test_admin_sees_rejected_report_but_cannot_confirm_it()
     {
         $owner = User::factory()->create();
         $category = Category::create(['name' => 'basura']);
@@ -131,7 +132,7 @@ class ReportValidationVisibilityTest extends TestCase
         $admin->roles()->attach(Role::firstOrCreate(['name' => Role::ADMIN])->id);
         Sanctum::actingAs($admin, ['*']);
 
-        $this->postJson("/api/reports/{$report->id}/confirm")->assertOk();
+        $this->postJson("/api/reports/{$report->id}/confirm")->assertStatus(409);
     }
 
     // Las rutas públicas deben leer el token con el guard sanctum (no con el guard web).
@@ -258,5 +259,29 @@ class ReportValidationVisibilityTest extends TestCase
 
         $this->getJson('/api/reports')->assertOk()->assertJsonCount(1);
         $this->getJson("/api/reports/{$report->id}")->assertOk();
+    }
+
+    // El panel refresca una tarjeta con GET /reports/{id}: un admin recibe también el historial.
+    public function test_admin_show_includes_moderation_history_but_public_show_does_not()
+    {
+        $owner = User::factory()->create();
+        $moderator = User::factory()->create(['name' => 'Moderadora']);
+        $report = $this->makeReport($owner, Category::create(['name' => 'basura']), 'valido');
+        $report->update(['validated_by' => $moderator->id, 'validated_at' => now()]);
+
+        $this->getJson("/api/reports/{$report->id}")
+            ->assertOk()
+            ->assertJsonMissingPath('validated_by')
+            ->assertJsonMissingPath('status_updated_by');
+
+        $admin = User::factory()->create();
+        $admin->roles()->attach(Role::firstOrCreate(['name' => Role::ADMIN])->id);
+        Sanctum::actingAs($admin, ['*']);
+
+        $this->getJson("/api/reports/{$report->id}")
+            ->assertOk()
+            ->assertJsonPath('validated_by.name', 'Moderadora')
+            ->assertJsonPath('status_updated_by', null)
+            ->assertJsonPath('auto_validated', false);
     }
 }

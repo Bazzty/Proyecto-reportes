@@ -15,7 +15,7 @@ import useAutoLocation from '../hooks/useAutoLocation';
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import useKeyboardHeight from '../hooks/useKeyboardHeight';
 import useCategories from '../hooks/useCategories';
-import { enqueue } from '../services/offlineQueue';
+import { enqueue, getCurrentOwnerId } from '../services/offlineQueue';
 import LeafletMap from '../components/LeafletMap';
 
 const LOCATION_ERRORS = {
@@ -63,10 +63,19 @@ export default function NewReportScreen({ navigation, route = {} }) {
     }
   };
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  // Foto recuperada tras morir la actividad en Android (App.js la pasa en `pendingPhoto`). El param se
+  // limpia para no reprocesarla; eso vuelve a correr este efecto, así que la asignación no puede
+  // depender de su cleanup (la cancelaría siempre), sino de que la pantalla siga montada.
   useEffect(() => {
     const asset = route?.params?.pendingPhoto;
     if (!asset) return;
-    let cancelled = false;
+    navigation.setParams({ pendingPhoto: undefined });
     (async () => {
       let next;
       try {
@@ -75,10 +84,8 @@ export default function NewReportScreen({ navigation, route = {} }) {
         Alert.alert('Error', 'No se pudo procesar la foto tomada. Intenta de nuevo.');
         return;
       }
-      if (!cancelled) setPhoto(next);
+      if (mountedRef.current) setPhoto(next);
     })();
-    navigation.setParams({ pendingPhoto: undefined });
-    return () => { cancelled = true; };
   }, [navigation, route?.params?.pendingPhoto]);
 
   const toJpeg = async (asset) => {
@@ -135,7 +142,7 @@ export default function NewReportScreen({ navigation, route = {} }) {
     }
   };
 
-  const saveOffline = async (clientUuid) => {
+  const saveOffline = async (clientUuid, { ownerId, sessionExpired = false } = {}) => {
     try {
       await enqueue({
         description: description.trim(),
@@ -144,10 +151,13 @@ export default function NewReportScreen({ navigation, route = {} }) {
         categoryId,
         photoUri: photo.uri,
         clientUuid,
+        ownerId,
       });
       Alert.alert(
-        'Guardado sin conexión',
-        'Tu reporte se enviará automáticamente cuando recuperes la conexión. Aparecerá en el mapa para todos una vez validado.',
+        sessionExpired ? 'Sesión vencida' : 'Guardado sin conexión',
+        sessionExpired
+          ? 'Tu reporte quedó guardado en este teléfono y se enviará cuando vuelvas a iniciar sesión.'
+          : 'Tu reporte se enviará automáticamente cuando recuperes la conexión. Aparecerá en el mapa para todos una vez validado.',
         [{ text: 'OK', onPress: () => navigation.navigate('Home') }]
       );
     } catch {
@@ -168,11 +178,14 @@ export default function NewReportScreen({ navigation, route = {} }) {
     // Se genera una sola vez para el intento online y su eventual reenvío offline,
     // así el backend deduplica con client_uuid si el POST falla sin respuesta.
     const clientUuid = randomUUID();
+    // Se captura antes de enviar: si el token venció, el 401 cierra la sesión (borra el userId) antes
+    // de llegar al catch, y el reporte debe quedar en la cola a nombre de quien lo creó.
+    const ownerId = await getCurrentOwnerId();
 
     setLoading(true);
     try {
       if (!isConnected) {
-        await saveOffline(clientUuid);
+        await saveOffline(clientUuid, { ownerId });
         return;
       }
 
@@ -205,7 +218,13 @@ export default function NewReportScreen({ navigation, route = {} }) {
     } catch (error) {
       // Sin respuesta del servidor: probablemente falla de red -> guardar sin conexión.
       if (!error.response) {
-        await saveOffline(clientUuid);
+        await saveOffline(clientUuid, { ownerId });
+        return;
+      }
+      // Sesión vencida: la app ya volvió al mapa como invitado. No se pierden la foto ni el formulario:
+      // se guardan en la cola y se envían cuando su dueño vuelva a iniciar sesión.
+      if (error.response.status === 401) {
+        await saveOffline(clientUuid, { ownerId, sessionExpired: true });
         return;
       }
       const message = error.response?.data?.message

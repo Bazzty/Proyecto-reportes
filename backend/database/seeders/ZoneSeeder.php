@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\Zone;
 use App\Services\ZoneResolver;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -19,9 +20,22 @@ class ZoneSeeder extends Seeder
         }
 
         $data = json_decode(file_get_contents($path), true);
+
+        // Un archivo truncado, mal mergeado o sin features no debe tocar la BD: el paso final borra las
+        // zonas que no están en el archivo, y con una lista vacía las borraría todas.
+        if (! is_array($data) || ! is_array($data['features'] ?? null) || $data['features'] === []) {
+            throw new RuntimeException("{$path} no es un GeoJSON válido con features; no se modificaron las zonas.");
+        }
+
+        // Todo o nada: si algo falla a mitad de camino no quedan zonas a medio actualizar.
+        DB::transaction(fn () => $this->sync($data['features']));
+    }
+
+    private function sync(array $features): void
+    {
         $used = [];
 
-        foreach ($data['features'] ?? [] as $feature) {
+        foreach ($features as $feature) {
             $name = $feature['properties']['name'] ?? null;
             $type = $feature['properties']['type'] ?? null;
 
