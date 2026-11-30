@@ -124,4 +124,37 @@ class PhotoMetadataTest extends TestCase
 
         $this->assertSame([], Storage::disk('public')->files('photos'));
     }
+
+    private function pngOfSize(int $width, int $height): string
+    {
+        $image = imagecreatetruecolor($width, $height);
+        ob_start();
+        imagepng($image);
+
+        return (string) ob_get_clean();
+    }
+
+    public function test_image_declaring_huge_dimensions_is_rejected_without_decoding_it()
+    {
+        Storage::fake('public');
+        // PNG de 1×1 con la cabecera IHDR cambiada a 20000×20000: GD intentaría reservar ~1,6 GB.
+        $png = $this->pngOfSize(1, 1);
+        $png = substr_replace($png, pack('NN', 20000, 20000), 16, 8);
+
+        $this->assertNull((new PhotoMetadataStripper)->reencodeAsJpeg($png));
+        $this->postPhoto(UploadedFile::fake()->createWithContent('enorme.png', $png))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('photo');
+        $this->assertSame([], Storage::disk('public')->files('photos'));
+    }
+
+    public function test_reencoded_image_is_scaled_down_to_the_max_side()
+    {
+        $jpeg = (new PhotoMetadataStripper)->reencodeAsJpeg($this->pngOfSize(3000, 1500));
+
+        $this->assertNotNull($jpeg);
+        [$width, $height] = getimagesizefromstring($jpeg);
+        $this->assertSame(PhotoMetadataStripper::MAX_SIDE, $width);
+        $this->assertSame(1000, $height);
+    }
 }

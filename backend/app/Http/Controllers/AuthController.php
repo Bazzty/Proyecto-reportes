@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
@@ -57,12 +59,19 @@ class AuthController extends Controller
         ], 200);
     }
 
-    /** Hash con el mismo costo que los reales (BCRYPT_ROUNDS), calculado una vez por proceso. */
+    /**
+     * Hash de relleno con el mismo costo que los reales (BCRYPT_ROUNDS). Se guarda en caché: calcularlo
+     * en cada request (una variable estática no sobrevive entre requests de PHP-FPM) sumaría un bcrypt
+     * extra y haría que un email inexistente tardara el doble, justo lo que se quiere evitar.
+     */
     private static function dummyHash(): string
     {
-        static $hash = null;
+        $rounds = (int) config('hashing.bcrypt.rounds', 12);
 
-        return $hash ??= Hash::make('dummy-password-for-timing');
+        return Cache::rememberForever(
+            "auth:login-dummy-hash:{$rounds}",
+            fn () => Hash::make(Str::random(40), ['rounds' => $rounds])
+        );
     }
 
     public function logout(Request $request)

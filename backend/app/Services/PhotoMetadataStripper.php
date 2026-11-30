@@ -15,6 +15,15 @@ class PhotoMetadataStripper
     private const STRIPPED_MARKERS = [0xE1, 0xED]; // APP1, APP13
 
     /**
+     * Tope de píxeles que se decodifican con GD: 16 MP (~64 MB de mapa de bits) cabe en el memory_limit
+     * por defecto (128 MB) y cubre las fotos de teléfono (12 MP = 4032×3024).
+     */
+    public const MAX_DECODE_PIXELS = 16_000_000;
+
+    /** Lado mayor de la imagen re-codificada. */
+    public const MAX_SIDE = 2000;
+
+    /**
      * Devuelve el JPEG sin esos segmentos, o null si los bytes no son un JPEG que se pueda recorrer
      * con seguridad (en ese caso quien llama decide qué hacer).
      */
@@ -81,15 +90,31 @@ class PhotoMetadataStripper
             return null;
         }
 
+        // GD decodifica la imagen entera en memoria (~4 bytes por píxel) sin mirar su tamaño: un archivo
+        // de pocos MB puede declarar 20000×20000 y agotar la memoria de PHP (500). Se leen antes las
+        // dimensiones de la cabecera, sin decodificar, y se rechaza lo que pase del tope.
+        $size = @getimagesizefromstring($bytes);
+        if ($size === false || $size[0] < 1 || $size[1] < 1 || $size[0] * $size[1] > self::MAX_DECODE_PIXELS) {
+            return null;
+        }
+
         $image = @imagecreatefromstring($bytes);
         if ($image === false) {
             return null;
         }
 
+        // El resultado se reduce a MAX_SIDE por lado: el lienzo final queda chico en memoria (la app ya
+        // envía fotos de 1200 px, así que solo afecta a clientes que llamen a la API directo).
+        [$width, $height] = [imagesx($image), imagesy($image)];
+        $scale = min(1, self::MAX_SIDE / max($width, $height));
+        $outWidth = max(1, (int) round($width * $scale));
+        $outHeight = max(1, (int) round($height * $scale));
+
         // Fondo blanco: un PNG/GIF con transparencia no queda con fondo negro al pasar a JPEG.
-        $canvas = imagecreatetruecolor(imagesx($image), imagesy($image));
+        $canvas = imagecreatetruecolor($outWidth, $outHeight);
         imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
-        imagecopy($canvas, $image, 0, 0, 0, 0, imagesx($image), imagesy($image));
+        imagecopyresampled($canvas, $image, 0, 0, 0, 0, $outWidth, $outHeight, $width, $height);
+        unset($image);
 
         ob_start();
         $ok = imagejpeg($canvas, null, $quality);
