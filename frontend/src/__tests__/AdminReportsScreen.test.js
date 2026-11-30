@@ -1,4 +1,6 @@
 import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { CATEGORIES_CACHE_KEY } from '../hooks/useCategories';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
 import AdminReportsScreen from '../screens/AdminReportsScreen';
 import api from '../services/api';
@@ -27,6 +29,8 @@ jest.mock('@react-navigation/native', () => {
 describe('AdminReportsScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // useCategories guarda las categorías en caché: cada test parte sin la copia del anterior.
+    AsyncStorage.removeItem(CATEGORIES_CACHE_KEY);
     resetSummaryPreference();
     jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });

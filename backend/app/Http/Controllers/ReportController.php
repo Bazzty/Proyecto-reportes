@@ -54,6 +54,14 @@ class ReportController extends Controller
             abort(404);
         }
 
+        // A un admin se le devuelve además el historial (quién moderó y quién cambió el estado): el panel
+        // refresca la tarjeta con este endpoint y, sin esos campos, el historial quedaba desactualizado.
+        if ($user?->isAdmin()) {
+            $report->load(['validatedBy:id,name', 'statusUpdatedBy:id,name']);
+
+            return response()->json($this->formatAdminReport($report, $uid));
+        }
+
         return response()->json($this->formatReport($report, $uid));
     }
 

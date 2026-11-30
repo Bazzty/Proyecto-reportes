@@ -115,11 +115,16 @@ export const claimQueue = async (userId) => {
   await mutateQueue((queue) => queue.map((q) => (q.ownerId ? q : { ...q, ownerId: owner })));
 };
 
-export const enqueue = async ({ description, latitude, longitude, categoryId, photoUri, clientUuid }) => {
+// Dueño de la sesión actual, para capturarlo antes de una operación que puede cerrar la sesión (401).
+export const getCurrentOwnerId = () => currentUserId();
+
+// `ownerId` opcional: quien llama lo pasa si lo capturó antes de que la sesión se cerrara (un 401
+// borra el userId guardado); si no, se usa el de la sesión actual.
+export const enqueue = async ({ description, latitude, longitude, categoryId, photoUri, clientUuid, ownerId: givenOwner }) => {
   const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const uuid = clientUuid || randomUUID();
   const storedPhotoUri = await persistPhoto(localId, photoUri);
-  const ownerId = await currentUserId();
+  const ownerId = givenOwner ?? await currentUserId();
 
   await mutateQueue((queue) => [...queue, {
     localId,

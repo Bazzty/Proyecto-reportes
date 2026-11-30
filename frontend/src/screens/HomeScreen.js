@@ -292,7 +292,10 @@ export default function HomeScreen({ navigation, route }) {
     }
     confirmAction({
       title: 'Cerrar sesión',
-      message: '¿Seguro que quieres salir?',
+      // Cerrar sesión vacía la cola offline (es por usuario): si quedan reportes sin enviar, se avisa.
+      message: pendingCount > 0
+        ? `Tienes ${pendingCount} reporte${pendingCount !== 1 ? 's' : ''} sin enviar en este teléfono. Si sales ahora se descartará${pendingCount !== 1 ? 'n' : ''}. ¿Seguro que quieres salir?`
+        : '¿Seguro que quieres salir?',
       confirmText: 'Salir',
       destructive: true,
       onConfirm: async () => {

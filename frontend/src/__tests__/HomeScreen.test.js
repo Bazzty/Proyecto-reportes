@@ -714,6 +714,22 @@ describe('HomeScreen', () => {
       expect(await screen.findByText('Sin conexión: los datos pueden estar desactualizados')).toBeTruthy();
     });
 
+    it('al cerrar sesión con reportes sin enviar avisa que se descartarán', async () => {
+      const { getPendingCount } = require('../services/offlineQueue');
+      getPendingCount.mockResolvedValue(2);
+      await AsyncStorage.multiSet([['token', 't'], ['userName', 'Ana'], ['userId', '1']]);
+
+      await setup();
+      await screen.findByText('2 reportes pendientes de sincronizar');
+      await fireEvent.press(screen.getByText('Salir'));
+
+      expect(Alert.alert).toHaveBeenLastCalledWith(
+        'Cerrar sesión',
+        expect.stringContaining('Tienes 2 reportes sin enviar en este teléfono. Si sales ahora se descartarán.'),
+        expect.any(Array)
+      );
+    });
+
     it('muestra la cantidad de reportes pendientes de sincronizar', async () => {
       const { getPendingCount } = require('../services/offlineQueue');
       getPendingCount.mockResolvedValue(2);

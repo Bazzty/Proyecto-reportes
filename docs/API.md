@@ -223,6 +223,8 @@ La foto nunca se guarda tal cual: un JPEG se guarda sin sus metadatos (EXIF con 
 ```
 GET /reports/{id}
 ```
+Si quien pregunta es administrador, la respuesta trae además el historial de moderación, igual que en `GET /admin/reports`: `validated_by`, `status_updated_by`, `status_updated_at` y `auto_validated` (el panel refresca una tarjeta con este endpoint).
+
 No requiere token (si se envía, se calcula `confirmed_by_me`).
 
 **Response 200:**

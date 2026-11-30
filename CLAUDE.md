@@ -138,6 +138,8 @@ cd frontend
 npm run update:preview -- --message "descripción"
 ```
 
+El script solo publica desde `develop` y sin cambios sin commitear (la OTA llega a todos los APK). Para una excepción puntual: `UPDATE_ANY_BRANCH=1 npm run update:preview -- --message "..."`.
+
 Si cambia código nativo (paquetes con módulos nativos, `app.json`, versión de Expo) hay que subir `version` en `app.json` y compilar un APK nuevo.
 
 En iPhone se usa Expo Go (SDK 58): `npx expo start` (o `--tunnel` fuera de la red local) y escanear el QR.

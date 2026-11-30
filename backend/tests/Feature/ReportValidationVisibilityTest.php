@@ -260,4 +260,28 @@ class ReportValidationVisibilityTest extends TestCase
         $this->getJson('/api/reports')->assertOk()->assertJsonCount(1);
         $this->getJson("/api/reports/{$report->id}")->assertOk();
     }
+
+    // El panel refresca una tarjeta con GET /reports/{id}: un admin recibe también el historial.
+    public function test_admin_show_includes_moderation_history_but_public_show_does_not()
+    {
+        $owner = User::factory()->create();
+        $moderator = User::factory()->create(['name' => 'Moderadora']);
+        $report = $this->makeReport($owner, Category::create(['name' => 'basura']), 'valido');
+        $report->update(['validated_by' => $moderator->id, 'validated_at' => now()]);
+
+        $this->getJson("/api/reports/{$report->id}")
+            ->assertOk()
+            ->assertJsonMissingPath('validated_by')
+            ->assertJsonMissingPath('status_updated_by');
+
+        $admin = User::factory()->create();
+        $admin->roles()->attach(Role::firstOrCreate(['name' => Role::ADMIN])->id);
+        Sanctum::actingAs($admin, ['*']);
+
+        $this->getJson("/api/reports/{$report->id}")
+            ->assertOk()
+            ->assertJsonPath('validated_by.name', 'Moderadora')
+            ->assertJsonPath('status_updated_by', null)
+            ->assertJsonPath('auto_validated', false);
+    }
 }

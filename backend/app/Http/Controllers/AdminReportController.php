@@ -417,17 +417,4 @@ class AdminReportController extends Controller
 
         fputcsv($out, $row, ',', '"', '');
     }
-
-    private function formatAdminReport(Report $report, ?int $authUserId): array
-    {
-        return array_merge($this->formatReport($report, $authUserId), [
-            'validated_by' => $report->validatedBy ? [
-                'id' => $report->validatedBy->id,
-                'name' => $report->validatedBy->name,
-            ] : null,
-            ...$this->formatStatusUpdate($report),
-            // El admin aprobó o rechazó su propio reporte: el panel lo indica en el historial.
-            'auto_validated' => $report->validated_by !== null && (int) $report->validated_by === (int) $report->user_id,
-        ]);
-    }
 }

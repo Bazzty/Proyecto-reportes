@@ -1,4 +1,6 @@
 import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { CATEGORIES_CACHE_KEY } from '../hooks/useCategories';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
@@ -13,6 +15,7 @@ jest.mock('../services/api', () => ({
 }));
 jest.mock('../services/offlineQueue', () => ({
   enqueue: jest.fn(),
+  getCurrentOwnerId: jest.fn(async () => '7'),
 }));
 jest.mock('expo-image-picker', () => ({
   requestCameraPermissionsAsync: jest.fn(),
@@ -77,6 +80,8 @@ const takePhoto = async () => {
 describe('NewReportScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // useCategories guarda las categorías en caché: cada test parte sin la copia del anterior.
+    AsyncStorage.removeItem(CATEGORIES_CACHE_KEY);
     jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     grantLocation();
     Network.getNetworkStateAsync.mockResolvedValue({ isConnected: true, isInternetReachable: true });
@@ -348,6 +353,50 @@ describe('NewReportScreen', () => {
 
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
     expect(Alert.alert).toHaveBeenCalledWith('Guardado sin conexión', expect.any(String), expect.any(Array));
+  });
+
+  it('si la sesión venció al enviar (401) guarda el reporte en la cola a nombre de quien lo creó', async () => {
+    api.post.mockRejectedValue({ response: { status: 401, data: { message: 'No autenticado.' } } });
+    await setup();
+    await fillForm();
+    await fireEvent.press(screen.getByText('Enviar Reporte'));
+
+    await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+    expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ ownerId: '7', description: 'Basura en la vereda' }));
+    expect(Alert.alert).toHaveBeenCalledWith('Sesión vencida', expect.any(String), expect.any(Array));
+  });
+
+  it('sin conexión usa las categorías guardadas y no avisa error', async () => {
+    await AsyncStorage.setItem(CATEGORIES_CACHE_KEY, JSON.stringify(CATEGORIES));
+    api.get.mockRejectedValue(new Error('network'));
+    await render(<NewReportScreen navigation={{ navigate: jest.fn() }} />);
+
+    expect(await screen.findByText('aguas')).toBeTruthy();
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it('al cargar categorías del servidor las guarda para usarlas sin conexión', async () => {
+    await setup();
+    await waitFor(async () =>
+      expect(JSON.parse(await AsyncStorage.getItem(CATEGORIES_CACHE_KEY))).toEqual(CATEGORIES)
+    );
+  });
+
+  it('asigna la foto recuperada tras reiniciar la app aunque se limpie el parámetro', async () => {
+    api.get.mockResolvedValue({ data: CATEGORIES });
+    // La conversión a JPEG termina después del nuevo render que provoca setParams (como en el teléfono).
+    require('expo-image-manipulator').manipulateAsync.mockImplementationOnce(
+      () => new Promise((resolve) => setTimeout(() => resolve({ uri: 'file:///resized.jpg' }), 50))
+    );
+    const navigation = { navigate: jest.fn(), setParams: jest.fn() };
+    const view = await render(
+      <NewReportScreen navigation={navigation} route={{ params: { pendingPhoto: { uri: 'file:///recuperada.jpg' } } }} />
+    );
+    // Como React Navigation tras setParams: la pantalla vuelve a renderizar ya sin pendingPhoto.
+    await view.rerender(<NewReportScreen navigation={navigation} route={{ params: {} }} />);
+
+    await waitFor(() => expect(screen.queryByText('Ninguna imagen seleccionada')).toBeNull());
+    expect(navigation.setParams).toHaveBeenCalledWith({ pendingPhoto: undefined });
   });
 
   it('permite elegir la ubicación en el mapa y usa esas coordenadas', async () => {

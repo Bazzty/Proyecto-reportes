@@ -34,7 +34,8 @@ services:
       MYSQL_USER: ${DB_USERNAME}
       MYSQL_PASSWORD: ${DB_PASSWORD}
     ports:
-      - "3306:3306"
+      # Solo desde este computador (loopback): la BD nunca debe quedar expuesta a la red.
+      - "127.0.0.1:3306:3306"
     volumes:
       - dbdata:/var/lib/mysql
     networks:
@@ -45,7 +46,8 @@ services:
     container_name: reportes_phpmyadmin
     restart: unless-stopped
     ports:
-      - "8080:80"
+      # phpMyAdmin entra sin pedir contraseña (PMA_USER/PMA_PASSWORD): solo desde este computador.
+      - "127.0.0.1:8080:80"
     environment:
       PMA_HOST: db
       PMA_USER: ${DB_USERNAME}

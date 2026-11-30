@@ -327,4 +327,36 @@ class ZoneHeatmapTest extends TestCase
             'photo' => UploadedFile::fake()->image('photo.jpg', 40, 30),
         ];
     }
+
+    public function test_seeder_with_an_invalid_or_empty_geojson_keeps_existing_zones()
+    {
+        $this->seed(ZoneSeeder::class);
+        $before = Zone::count();
+        $this->assertGreaterThan(0, $before);
+
+        foreach (['{"type": "FeatureCollection"', '{"type": "FeatureCollection", "features": []}'] as $content) {
+            $path = tempnam(sys_get_temp_dir(), 'zones');
+            file_put_contents($path, $content);
+            $seeder = new class($path) extends ZoneSeeder
+            {
+                public function __construct(private string $file) {}
+
+                protected function path(): string
+                {
+                    return $this->file;
+                }
+            };
+
+            try {
+                $seeder->run();
+                $this->fail('Un GeoJSON inválido o vacío debe abortar el seeder.');
+            } catch (RuntimeException) {
+                // Esperado: no se tocan las zonas.
+            } finally {
+                unlink($path);
+            }
+
+            $this->assertSame($before, Zone::count());
+        }
+    }
 }
